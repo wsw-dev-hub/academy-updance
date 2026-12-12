@@ -15,7 +15,11 @@
     "vite": "^7.1.12",
     "vite-plugin-mkcert": "^2.1.0",
     "vite-plugin-node-polyfills": "^0.2.0",
-    "wrangler": "^4.101.0"
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261006.1-alpha",
+    "cf": "1.1.0",
+    "@cloudflare/config": "1.1.1",
+    "@cloudflare/build-output-utils": "1.0.2"
   },
   "keywords": [],
   "author": "",

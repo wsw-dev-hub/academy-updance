@@ -23,3 +23,6 @@ Um PR deve indicar escopo, jornada alterada, evidência de testes, efeito em seg
 
 ## Homologação e liberação
 Esta cópia pertence exclusivamente à homologação da Academy na conta original. Antes de alterar configuração, confirme o nome do Worker, a conta e os identificadores exclusivos dos bindings D1/KV. Não vincule R2, SSO, cookies, dados ou segredos de produção. Só publique no Worker isolado. A solicitação de homologação, um teste aprovado ou uma aprovação de PR não autoriza promoção: exija aprovação expressa para produção. Use uma instância por ambiente, não por teste. Execute localmente primeiro; execute em remoto apenas jornadas curtas dirigidas. Mantenha o orçamento agregado de D1 e KV e os limiares de pausa. Use captura de e-mails por padrão, com curto TTL, e SMTP somente com conta e caixa de teste exclusivas.
+
+### Ferramentas de publicação
+Não instalar nem executar o programa Wrangler em desenvolvimento, testes, CI ou deploy. O arquivo `wrangler.toml` é declarativo e pode ser lido pelo preparo. O pipeline autorizado usa `cf` em modo pré-compilado exclusivamente na branch `homologacao`, com aprovação no ambiente do GitHub. Não alterar a `main`, a conta de produção ou os Workers originais.

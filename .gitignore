@@ -14,3 +14,6 @@ homologacao/*.log
 .cli-config/
 
 /node_modules
+
+.academy-build/
+.cloudflare/

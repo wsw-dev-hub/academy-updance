@@ -9,3 +9,6 @@ Base: wsw-dev-hub/academy-updance, commit 91063fd48b3713c1dbca4a252bae7d9a9b6177
 - Limites: uma bateria curta em remoto após testes locais. Medir linhas lidas/gravadas D1 e leituras/gravações/exclusões/listagens KV separadamente, agregando os usos da conta. Aplicar limiares de AGENTS.md: 50% revisar, 75% pausar atividades não essenciais, 90% suspender piloto. Nada de cargas, polling, promoção ou upgrade automático.
 
 No Worker de testes, configure a variável **de build** `UDX_HOMO_WORKER=academy-homologacao` e conecte somente a branch `homologacao`. Em Workers Builds, `npm run build` é bloqueado se a branch ou essa variável não corresponder. Nunca defina a variável nos Workers originais.
+
+## GitHub Actions, sem o programa Wrangler
+A validação roda em pushes na branch `homologacao`, sem segredos. A publicação só é executada se a variável de repositório `ACADEMY_HOMO_DEPLOY_ENABLED` estiver em `true` **e** o ambiente protegido `academy-homologacao` liberar a execução. Configure primeiro revisor obrigatório, restrição à branch `homologacao` e os segredos do ambiente `CF_ACADEMY_HOMO_TOKEN` e `ACADEMY_HOMO_ACESSO`. Use um token temporário da Cloudflare, Editor de um único Worker: `academy-homologacao`. Nunca use credenciais de produção. A primeira versão mantém o endereço e as prévias desligados. Não promova esta configuração para `main`.
