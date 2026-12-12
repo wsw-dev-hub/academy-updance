@@ -1649,6 +1649,20 @@ async function confirmar(request, url, env) {
 /* ───────────────────────── e-mail (Gmail SMTP) ───────────────────────── */
 
 async function enviarEmail(env, to, subject, html) {
+  if (env.AMBIENTE === 'homologacao') {
+    const recipient = typeof to === 'string' ? to.trim().toLowerCase() : '';
+    if (env.HOMO_MAIL_MODE === 'captura') {
+      if (!recipient.endsWith('@example.invalid')) return {ok:false,error:'Destinatário não permitido na homologação'};
+      await env.KV.put('homo:mail:'+recipient, JSON.stringify({subject, html}), {expirationTtl:3600});
+      return {ok:true};
+    }
+    if (env.HOMO_MAIL_MODE !== 'smtp-teste' || !env.HOMO_MAIL_TO ||
+        recipient !== env.HOMO_MAIL_TO.trim().toLowerCase() ||
+        !env.GMAIL_USER || !env.GMAIL_APP_PASSWORD || env.GMAIL_USER === 'updancexperience@gmail.com' ||
+        recipient === 'updancexperience@gmail.com')
+      return {ok:false,error:'Envio SMTP bloqueado na homologação'};
+    subject = '[HOMOLOGAÇÃO] ' + subject;
+  }
   try {
     const mailer = await WorkerMailer.connect({
       host: 'smtp.gmail.com', port: 587, startTls: true, authType: 'login',

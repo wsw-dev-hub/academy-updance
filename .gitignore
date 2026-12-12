@@ -4,3 +4,13 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+.dev.vars*
+wrangler.homologacao.generated.json
+homologacao/.chave-*
+
+homologacao/state/
+homologacao/*.log
+.cli-config/
+
+/node_modules

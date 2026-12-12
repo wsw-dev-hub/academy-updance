@@ -5,12 +5,11 @@
   "private": true,
   "scripts": {
     "dev": "vite",
+    "prebuild": "node homologacao/check-build-target.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy",
-    "deploy:preview": "npm run build && wrangler deploy dist",
-    "deploy:staging": "npm run build && wrangler deploy --env staging",
-    "post:new": "node scripts/new-post.js"
+    "post:new": "node scripts/new-post.js",
+    "test:homologacao": "node tests/check-homologacao.mjs"
   },
   "devDependencies": {
     "vite": "^7.1.12",
