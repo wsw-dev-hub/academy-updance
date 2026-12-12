@@ -26,3 +26,9 @@ Esta cópia pertence exclusivamente à homologação da Academy na conta origina
 
 ### Ferramentas de publicação
 Não instalar nem executar o programa Wrangler em desenvolvimento, testes, CI ou deploy. O arquivo `wrangler.toml` é declarativo e pode ser lido pelo preparo. O pipeline autorizado usa `cf` em modo pré-compilado exclusivamente na branch `homologacao`, com aprovação no ambiente do GitHub. Não alterar a `main`, a conta de produção ou os Workers originais.
+
+### Publicação automática da homologação
+- O GitHub Actions valida código; somente Cloudflare Workers Builds publica a branch `homologacao` no Worker existente `academy-homologacao`.
+- O painel usa `bash homologacao/workers-build.sh build` e `bash homologacao/workers-build.sh deploy`, com `UDX_HOMO_WORKER=academy-homologacao`. Previews desativadas. Não usar o programa Wrangler; `wrangler.toml` é apenas entrada declarativa do empacotador.
+- `HOMO_ACESSO` é segredo de runtime no Worker de homologação, nunca no código nem nos logs. Não reusar credenciais, D1 ou KV reais. Manter endereço externo desligado até validar a proteção, e só abrir a rota desse Worker.
+- Build/publicação não aplicam migrações nem inserem dados. Em testes remotos, usar dados fictícios, captura de e-mail e poucas requisições para preservar o plano Free.

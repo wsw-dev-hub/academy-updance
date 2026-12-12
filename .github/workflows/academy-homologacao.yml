@@ -1,4 +1,4 @@
-name: Academy | homologação
+name: Academy | testes de homologação
 on:
   push:
     branches: [homologacao]
@@ -34,53 +34,3 @@ jobs:
           ./node_modules/.bin/esbuild homologacao/entry.mjs --bundle --format=esm --platform=node --conditions=workerd,worker,browser --external:cloudflare:* --outfile=.academy-build/worker.mjs
           node homologacao/prepare-cf.mjs
           ./node_modules/.bin/cf deploy --prebuilt --dry-run
-      - name: Guardar o pacote testado pelo prazo da aprovação
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: academy-build
-          path: .cloudflare/output/v1
-          if-no-files-found: error
-          include-hidden-files: true
-          retention-days: 3
-
-  publicar:
-    if: github.repository == 'wsw-dev-hub/academy-updance' && github.ref == 'refs/heads/homologacao' && vars.ACADEMY_HOMO_DEPLOY_ENABLED == 'true'
-    needs: verificar
-    environment: academy-homologacao
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        with:
-          node-version: '24'
-      - name: Instalar o cliente oficial, sem Wrangler
-        run: npm install --prefix "$RUNNER_TEMP/academy-cf" --ignore-scripts --no-audit --no-fund cf@1.1.0
-      - name: Baixar só o pacote aprovado deste commit
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: academy-build
-          path: .cloudflare/output/v1
-      - name: Conferir identidade e publicar somente o Worker de testes
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ACADEMY_HOMO_TOKEN }}
-          HOMO_ACESSO: ${{ secrets.ACADEMY_HOMO_ACESSO }}
-          CLOUDFLARE_ACCOUNT_ID: 1ebad46853ef9cc9e8e29890ae1f5862
-        run: |
-          node - <<'JS'
-          const assert=require('node:assert/strict'),fs=require('node:fs');
-          const r=require('./.cloudflare/output/v1/config.json');
-          const w=require('./.cloudflare/output/v1/workers/default/worker.config.json');
-          assert.equal(w.name,'academy-homologacao');
-          assert.equal((r.settings||r).accountId,process.env.CLOUDFLARE_ACCOUNT_ID);
-          assert.equal(w.workersDev,false); assert.equal(w.previewUrls,false);
-          assert.equal(w.assets.runWorkerFirst,true);
-          assert.equal(w.env.DB.id,'f6d74657-8585-42eb-96b0-97956fcf977a');
-          assert.equal(w.env.KV.id,'c4545395adac4db6856083a0f9895c93');
-          assert.ok(process.env.CLOUDFLARE_API_TOKEN,'Token de homologação ausente');
-          assert.ok(/^[A-Za-z0-9_-]{40,128}$/.test(process.env.HOMO_ACESSO||''),'Senha de teste ausente ou inválida');
-          JS
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/academy-secrets.json"' EXIT
-          node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify({HOMO_ACESSO:process.env.HOMO_ACESSO}),{mode:0o600})' "$RUNNER_TEMP/academy-secrets.json"
-          unset HOMO_ACESSO
-          "$RUNNER_TEMP/academy-cf/node_modules/.bin/cf" deploy --prebuilt --secrets-file "$RUNNER_TEMP/academy-secrets.json"
