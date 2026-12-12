@@ -30,5 +30,5 @@ Não instalar nem executar o programa Wrangler em desenvolvimento, testes, CI ou
 ### Publicação automática da homologação
 - A branch `homologacao` não usa GitHub Actions para este fluxo. Os testes e a publicação rodam no Cloudflare Workers Builds do Worker existente `academy-homologacao`.
 - O painel usa `bash homologacao/workers-build.sh build` e `bash homologacao/workers-build.sh deploy`, com `UDX_HOMO_WORKER=academy-homologacao`. Previews desativadas. Não usar o programa Wrangler; `wrangler.toml` é apenas entrada declarativa do empacotador.
-- `HOMO_ACESSO` é segredo de runtime no Worker de homologação, nunca no código nem nos logs. Não reusar credenciais, D1 ou KV reais. Manter endereço externo desligado até validar a proteção, e só abrir a rota desse Worker.
+- `HOMO_ACESSO` é segredo de runtime no Worker de homologação, nunca no código nem nos logs. Mínimo de 10 caracteres neste ambiente; prefira uma senha exclusiva e aleatória. Não reusar credenciais, D1 ou KV reais. Manter endereço externo desligado até validar a proteção, e só abrir a rota desse Worker.
 - Build/publicação não aplicam migrações nem inserem dados. Em testes remotos, usar dados fictícios, captura de e-mail e poucas requisições para preservar o plano Free.

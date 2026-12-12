@@ -1,6 +1,8 @@
 import app from '../worker/index.js';
 import { timingSafeEqual } from 'node:crypto';
 
+const HOMO_ACESSO_MIN = 10;
+
 function safeEqual(actual, expected) {
   const a = Buffer.from(actual ?? '');
   const b = Buffer.from(expected);
@@ -14,7 +16,7 @@ function locked(message='Homologação privada', status=401) {
 export default { async fetch(req,env,ctx) {
   const url = new URL(req.url);
   if (env.AMBIENTE !== 'homologacao' || !env.HOMO_ORIGIN || url.origin !== env.HOMO_ORIGIN ||
-      !env.DB || !env.KV || !env.HOMO_ACESSO || env.HOMO_ACESSO.length < 40)
+      !env.DB || !env.KV || !env.HOMO_ACESSO || env.HOMO_ACESSO.length < HOMO_ACESSO_MIN)
     return locked('Homologação indisponível',503);
   if (!safeEqual(req.headers.get('authorization'), 'Basic '+btoa('homologacao:'+env.HOMO_ACESSO)))
     return locked();

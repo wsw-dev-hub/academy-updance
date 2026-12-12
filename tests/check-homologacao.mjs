@@ -9,8 +9,10 @@ const req=createRequire(new URL('../package.json',import.meta.url));
 const {Miniflare,convertV4MiniflareOptions}=req('miniflare');
 const {build}=req('esbuild');
 const here=dirname(fileURLToPath(import.meta.url));
-const key=randomBytes(32).toString('hex');
-const gate='Basic '+Buffer.from('homologacao:'+key).toString('base64');
+const key=randomBytes(5).toString('hex'); // Exatamente 10 caracteres: limite válido em homologação.
+const shortKey=key.slice(0,9);
+const authFor=value=>'Basic '+Buffer.from('homologacao:'+value).toString('base64');
+const gate=authFor(key);
 const candidate={academy:fileURLToPath(new URL('../homologacao/entry.mjs',import.meta.url))};
 const temp=mkdtempSync(join(tmpdir(),'udx-workerd-'));
 const academyOrigin='https://academy-preview.example.invalid';
@@ -39,7 +41,9 @@ try {
     const f=join(temp,role+'.mjs');
     const b=await build({stdin:{contents:tracking.replace('@ENTRY@',JSON.stringify(candidate[role])),resolveDir:here,sourcefile:'test-udx-'+role+'.mjs'},bundle:true,platform:'neutral',mainFields:['module','main'], format:'esm',external:['cloudflare:*','node:*'],write:false,logLevel:'silent'});
     writeFileSync(f,b.outputFiles[0].text);
-    workers.push({name:role,compatibilityDate:'2026-06-17',compatibilityFlags:['nodejs_compat'],script:b.outputFiles[0].text,modules:true,bindings:vars,d1Databases:{DB:id},kvNamespaces:{KV:'udx-test-session'},outboundService:()=>new Response('External network disabled', {status:403})});
+    const worker={name:role,compatibilityDate:'2026-06-17',compatibilityFlags:['nodejs_compat'],script:b.outputFiles[0].text,modules:true,bindings:vars,d1Databases:{DB:id},kvNamespaces:{KV:'udx-test-session'},outboundService:()=>new Response('External network disabled', {status:403})};
+    workers.push(worker, {...worker,name:'academy-short-secret',bindings:{...vars,HOMO_ACESSO:shortKey}},
+      {...worker,name:'academy-no-secret',bindings:Object.fromEntries(Object.entries(vars).filter(([name])=>name!=='HOMO_ACESSO'))});
   }
   mf=new Miniflare(convertV4MiniflareOptions({workers,port:0,host:'127.0.0.1',cf:false}));
   const d=await mf.getD1Database('DB','academy');
@@ -63,6 +67,12 @@ try {
   assert.equal(noAccess.status,401);
   assert.match(noAccess.headers.get('www-authenticate'), /Academy Homologacao/);
   assert.equal((await who.academy.fetch(academyOrigin+'/entrar/',{headers:{Authorization:'Basic ZmFsc286ZmFsc28='}})).status,401);
+  for (const variant of ['academy-short-secret','academy-no-secret']) {
+    const target=await mf.getWorker(variant);
+    const response=await target.fetch(academyOrigin+'/entrar/',{headers:{Authorization:authFor(shortKey)},redirect:'manual'});
+    assert.equal(response.status,503,variant);
+    assert.equal(response.headers.get('X-UDX-Test-calls'),'0',variant);
+  }
   await call('entrada protegida','academy',academyOrigin+'/entrar/');
   await call('configuração admin desabilitada','academy',academyOrigin+'/api/admin/setup',{method:'POST', status:403});
   await call('SSO externo desabilitado','academy',academyOrigin+'/meus-apps/',{status:403});
@@ -123,7 +133,7 @@ try {
   await call('login após recuperação','academy',academyOrigin+'/api/member/login',{body:{email:mail,password:newPass}});
   const loginFinal=await call('login final','academy',academyOrigin+'/api/member/login',{body:{email:mail,password:newPass}});
   await call('saída de membro','academy',academyOrigin+'/api/member/logout',{method:'POST',cookie:loginFinal.headers.get('set-cookie').split(';')[0]});
-  console.log(JSON.stringify({runtime:'workerd local',accessSimulado:true,checksAdicionais:3,jornadas:tracked},null,2));
+  console.log(JSON.stringify({runtime:'workerd local',accessSimulado:true,checksAdicionais: 5,jornadas:tracked},null,2));
 } finally {
   if(mf) await mf.dispose();
   rmSync(temp,{force:true,recursive:true});
