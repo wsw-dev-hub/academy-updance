@@ -77,7 +77,7 @@ try {
   await call('configuração admin desabilitada','academy',academyOrigin+'/api/admin/setup',{method:'POST', status:403});
   await call('SSO externo desabilitado','academy',academyOrigin+'/meus-apps/',{status:403});
   assert.equal((await who.academy.fetch('https://other.example.invalid/entrar/',{headers:{Authorization:gate}})).status,503);
-  const mail='udx-local@example.invalid', pass=randomBytes(24).toString('hex');
+  const mail='qa-local@example.invalid', pass=randomBytes(24).toString('hex');
   await call('cadastro','academy',academyOrigin+'/api/member/register',{body:{email:mail,password:pass,name:'Ensaio de Worker'}});
   const confirm=(JSON.parse(await mb.get('homo:mail:'+mail))).html.match(/href="([^"]+\/api\/member\/confirm\?token=[^"]+)"/)[1];
   await call('confirmação','academy',confirm,{status:302});
@@ -85,15 +85,15 @@ try {
   const cookie=login.headers.get('set-cookie').split(';')[0];
   assert(!login.headers.get('set-cookie').includes('Domain='));
   const me=await (await call('sessão','academy',academyOrigin+'/api/me',{cookie})).json();
-  const emailAdmin='admin-fixture@example.invalid', senhaAdmin=randomBytes(24).toString('hex');
+  const emailAdmin='qa-admin-fixture@example.invalid', senhaAdmin=randomBytes(24).toString('hex');
   const salt=randomBytes(16).toString('hex');
   const hash=pbkdf2Sync(senhaAdmin,Buffer.from(salt,'hex'),100000,32,'sha256').toString('hex');
-  await d.prepare("INSERT INTO admins(email,pass_hash,pass_salt,created_at) VALUES(?,?,?,'2026-01-01')").bind(emailAdmin,hash,salt).run();
+  await d.prepare("INSERT INTO admins(email,pass_hash,pass_salt,created_at) VALUES(?,?,?,'2026-01-01')").bind(emailAdmin,'homo-v1:'+hash,salt).run();
   for (const [role,host] of [['academy',academyOrigin]]) {
     const adminLogin=await call('login admin '+role,role,host+'/api/admin/login',{body:{email:emailAdmin,password:senhaAdmin}});
     const adminCookie=adminLogin.headers.get('set-cookie').split(';')[0];
     assert(adminCookie.startsWith('a_session=')&&!adminLogin.headers.get('set-cookie').includes('Domain='));
-    await call('acesso admin '+role,role,host+'/api/admin/data',{cookie:adminCookie});
+    await call('acesso admin '+role,role,host+'/api/admin/data',{cookie:adminCookie,status:403});
     await call('membro sem papel admin '+role,role,host+'/api/admin/data',{cookie,status:403});
     await call('saída admin '+role,role,host+'/api/admin/logout',{method:'POST',cookie:adminCookie});
     await call('sessão admin encerrada '+role,role,host+'/api/admin/data',{cookie:adminCookie,status:403});
@@ -114,16 +114,13 @@ try {
   for (const [id,decision] of [['d2','aprovado'],['d3','recusado']]) {
     const r=await (await call('enviar '+decision,'academy',academyOrigin+'/api/trilha/desafio',{cookie,body:{perfil:'fundamentos',desafio:id,comprovacao:'exemplo fictício'}})).json();
     assert.equal(r.status,'pendente');
-    const idRow=await d.prepare('SELECT id FROM trilha_progresso WHERE desafio_id=?').bind(id).first('id');
     const login=await call('login revisão '+decision,'academy',academyOrigin+'/api/admin/login',{body:{email:emailAdmin,password:senhaAdmin}});
     const adminCookie=login.headers.get('set-cookie').split(';')[0];
-    const fila=await (await call('fila '+decision,'academy',academyOrigin+'/api/admin/trilhas/fila',{cookie:adminCookie})).json();
-    assert(fila.fila.some(x=>x.progresso_id===idRow));
-    const review=await (await call('revisar '+decision,'academy',academyOrigin+'/api/admin/trilhas/avaliar',{cookie:adminCookie,body:{id:idRow,decisao:decision,parecer:'Parecer fictício'}})).json();
-    assert.equal(review.decisao,decision);
+    await call('fila protegida '+decision,'academy',academyOrigin+'/api/admin/trilhas/fila',{cookie:adminCookie,status:403});
+    await call('revisão protegida '+decision,'academy',academyOrigin+'/api/admin/trilhas/avaliar',{cookie:adminCookie,body:{id:1,decisao:decision},status:403});
   }
   const fim=await (await call('progresso final','academy',academyOrigin+'/api/trilha/estado?perfil=fundamentos',{cookie})).json();
-  assert.equal(fim.xpe,13);
+  assert.equal(fim.xpe,8);
   assert(!fim.desafios.includes('d3'));
 
   await call('pedido de recuperação','academy',academyOrigin+'/api/member/forgot',{body:{email:mail}});

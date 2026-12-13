@@ -30,7 +30,7 @@ const kroute=id=>'/storage/kv/namespaces/'+id;
 const pair=(id,key)=>kroute(id)+'/values/'+encodeURIComponent(key);
 const s3host='https://'+account+'.r2.cloudflarestorage.com';
 const maxKeys=20, maxSize=1024*1024;
-const reservedAuth='udx:homologacao:auth:v1:';
+const reservedAuth='udx:homologacao:';
 function check(ok,message){if(!ok)throw Error(message);}
 function controls(token, fetcher, aws){
  async function api(method,path,body){
