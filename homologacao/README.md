@@ -1,33 +1,34 @@
-# Academy Up Dance: guia de homologação
+# Academy Up Dance: guia de homologação por Worker Preview
 
-Este guia vale para a branch `homologacao` e o Worker de homologação já existente da Academy. Produção, incluindo `main`, GitHub Pages, banco, rotas e tráfego, fica fora do escopo. Antes de propor um novo recurso, verifique se o D1 e o KV dedicados já existentes atendem à tarefa. Não repita a importação de dados sem necessidade.
+**Escopo:** `wsw-dev-hub/academy-updance`, branch `homologacao`, com um **Worker Preview** sob o Worker existente `academy`. A branch `main`, o GitHub Pages e a versão, rotas, vínculos e tráfego de produção ficam fora do escopo. O fluxo anterior de envio de versão inativa ao Worker `academy-homologacao` não é o caminho desta etapa. Não reative seus agendamentos.
 
-## Preparar e verificar sem publicar
+## 1. Preparar e testar sem publicar
 
-Na raiz de um checkout limpo, use Node.js 24.24.0, npm, Bash e Python 3.11 ou posterior. Rode a conferência sem credenciais da Cloudflare no ambiente:
+Use um checkout limpo da mudança de Preview do [PR #10](https://github.com/wsw-dev-hub/academy-updance/pull/10), com Node.js, npm, Bash e Python 3.11 ou posterior. Na raiz:
 
 ```bash
-WORKERS_CI=1 WORKERS_CI_BRANCH=homologacao UDX_HOMO_WORKER=academy-homologacao bash homologacao/workers-build.sh build
+npm ci --ignore-scripts --no-audit --no-fund
+bash homologacao/preview/check-offline.sh
 ```
 
-O script instala as dependências do lockfile, executa os testes de homologação, compila o pacote e roda uma simulação de publicação. O `wrangler.toml` é apenas configuração declarativa; não instale nem execute o programa Wrangler. Simulação bem-sucedida não confirma permissão remota, envio de versão ou publicação.
+O teste monta o pacote em diretório temporário, verifica que ele é exclusivo de Preview e confirma que a operação de criação de uma versão normal recusa esse pacote. Verifica também D1/KV de teste, portaria para arquivos estáticos e e-mail em captura. O endereço `.invalid` é só para a simulação. Resultado local não confirma acesso remoto, execução no Worker ou publicação. `wrangler.toml` é declarativo; não instale nem execute o programa Wrangler.
 
-## Usar credenciais somente quando indispensáveis
+## 2. Confirmar as condições do Preview
 
-Antes de solicitar um token ou uma credencial, confirme que a etapa realmente exige esse acesso. Procure primeiro conexões e credenciais existentes nas fontes autorizadas. Verifique projeto, ambiente, validade e permissões pelo meio menos invasivo, sem ler nem expor valores quando os metadados bastarem. Reutilize somente o acesso dedicado e adequado ao escopo.
+- Confira o nome do Preview, a origem exata e o vínculo GitHub–Cloudflare existente. Verifique se há um disparo restrito ao Preview escolhido, sem reativar builds para todas as branches. Não solicite, crie ou reutilize tokens para este fluxo. Se a integração existente não atender, registre o bloqueio e continue as verificações locais.
+- Reaproveite D1 e KV de teste já existentes. Não repita a importação nem associe D1, KV, R2, SSO ou rotas de produção. Antes de ligar o clone com dados reais, confirme que a proteção vale só para o Preview e bloqueia acesso não autorizado também em arquivos e APIs. Um link diferente ou `noindex` não restringe acesso. Não exponha dados de alunos neste repositório.
+- Deixe o e-mail em captura. SMTP real e integração com App não são parte desta primeira validação do Preview. Não inclua valores de senhas, chaves, cookies ou dados pessoais em código, PR, logs ou artefatos.
+- Registre a versão ativa de produção e confira antes e depois de qualquer publicação autorizada que versão, rotas, vínculos e tráfego de produção continuam intactos. Uma publicação de Preview não autoriza promoção.
 
-Se não houver acesso utilizável ou o valor protegido não puder ser recuperado por um canal autorizado, descreva o bloqueio e peça só a ação mínima necessária, por canal seguro. Não coloque valores no repositório, em PRs, no chat ou nos logs. Não repita verificações sem evidência nova e mantenha em andamento as etapas que não dependem desse acesso.
+## 3. Validar no navegador depois de publicar
 
-## Enviar uma versão não é ativá-la
+Em acesso restrito, valide primeiro a negação sem sessão (página, arquivos e APIs). Depois confira login, trilha Free, progresso, saída e nova negação após logout. Use dados fictícios nas verificações gerais. Um piloto restrito com registros existentes segue a autorização específica do responsável; não identifique contas, e-mails ou progresso no PR. E-mail em captura não comprova entrega externa.
 
-Os workflows pontuais da Academy no GitHub Actions separam o diagnóstico da sessão de upload do envio de uma **versão inativa** de homologação. O envio usa a revisão do ambiente protegido. Não há ativação automática nesses workflows. Confira a branch, o commit, o Worker e os vínculos dedicados antes de qualquer envio. A prova da sessão de upload confirma somente a abertura dessa sessão; não comprova a criação da versão.
+Meça linhas lidas e escritas no D1 e operações de KV separadamente, conforme o orçamento descrito no [AGENTS.md](../AGENTS.md). Evite varreduras, cargas globais e polling. Se o Preview falhar, não corrija em produção: suspenda o teste e use a reversão do próprio Preview, preservando a versão ativa.
 
-Se o envio autorizado for concluído, confira a versão no painel da Cloudflare e confirme que a versão servida e o tráfego não mudaram. Não abra rota pública, prévia ou acesso a R2 como parte do envio. Ativação, rota privada e teste no navegador são etapas separadas e não decorrem da aprovação do PR ou do envio.
+## Coordenação e registro
 
-## Validar a homologação ativa
-
-Somente após autorização e confirmação da rota restrita, valide a negação de acesso sem credencial, o login, a trilha, o progresso e o logout. Use dados fictícios conforme o [AGENTS.md](../AGENTS.md) nas jornadas gerais. Este guia público não autoriza, por si só, testes com contas existentes; pilotos restritos com escopo próprio devem ser tratados separadamente e não devem identificar usuários neste repositório.
-
-Mantenha e-mails em captura. Uma resposta da API não comprova entrega externa. Não habilite SMTP real, R2 privado ou integração com o App nesta etapa.
-
-Registre no PR responsável, commit, ambiente, verificações realizadas, pendências e reversão. Meça linhas lidas e escritas no D1 e operações no KV conforme o orçamento descrito no [AGENTS.md](../AGENTS.md). Evite varreduras, cargas globais e polling. Nenhum teste de homologação autoriza promoção para produção.
+- Coordenação confirma escopo, responsáveis, dependências, aprovações e próximos passos. Arquitetura e desenvolvimento verificam vínculos e consequências da mudança; design confere a jornada; QA e release conferem evidências, acesso e reversão. Informe início, conclusão e bloqueio de cada frente delegada.
+- Antes de alterar, confira arquivos pertinentes, riscos e testes de consistência. Se faltar um insumo ou houver ambiguidade que mude a execução, explicite o ponto e avance só nas etapas independentes. Compare propostas com os mesmos critérios e versões; valide as divergências com a menor verificação segura.
+- No PR, registre commit, ambiente, impacto, medidas tomadas, testes executados e não executados, reversão e a próxima decisão. Continue sem pedir nova aprovação para etapas já autorizadas; não altere regras nem promova para produção sem aprovação expressa. Acione intervenção manual somente na falta de uma alternativa segura e autorizada.
+- As referências ao Worker isolado e ao deploy antigo ainda presentes na seção de liberação do `AGENTS.md` são do fluxo anterior. A revisão desse arquivo é separada desta guia; nenhuma dessas referências deve ser usada para disparar a publicação do Preview.
