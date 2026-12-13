@@ -22,7 +22,7 @@ const config=await resolveAndParseConfig({accountId:raw.account_id,worker:{
  entrypoint:'worker.mjs',workersDev:false,previewUrls:false,
  assets:{runWorkerFirst:true,htmlHandling:raw.assets.html_handling,notFoundHandling:raw.assets.not_found_handling},
  env:{...Object.fromEntries(Object.entries(raw.vars).map(([k,v])=>[k,bindings.text(v)])),ASSETS:{type:'assets'},DB:{type:'d1',id:raw.d1_databases[0].database_id},
- KV:{type:'kv',id:raw.kv_namespaces[0].id},HOMO_ACESSO:bindings.secret()},
+ KV:{type:'kv',id:raw.kv_namespaces[0].id},HOMO_ACESSO:bindings.secret(),HOMO_MEMBER_ACCESS:bindings.secret()},
  observability:{enabled:false},
 }},ctx);
 if(!config.success) throw new Error(JSON.stringify(config.error.issues));
