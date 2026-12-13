@@ -1,14 +1,29 @@
 # Academy Up Dance: homologação isolada
 
-Base: wsw-dev-hub/academy-updance, commit 91063fd48b3713c1dbca4a252bae7d9a9b61774c. Somente este ambiente recebe alterações até aprovação expressa de Wellington para promover uma versão específica. O código-fonte de produção, o Worker academy, D1, KV, R2, dados, e segredos de produção não são alterados. Esta cópia não possui comando padrão de deploy.
+Este guia vale somente para `wsw-dev-hub/academy-updance`, branch `homologacao`, e o Worker existente `academy-homologacao`. Não publique nesta etapa na `main` ou no Worker de produção. Não crie uma base ou um namespace para cada teste. Use o D1 `updance-academy-homologacao` já migrado e o KV exclusivo de homologação; não repita a importação. Use somente identidades e progresso fictícios nas jornadas.
 
-- Validar localmente: `npm run build`, `npm run test:homologacao` e `wrangler deploy --config wrangler.homologacao.generated.json --dry-run` após gerar configuração local com `node homologacao/config.mjs local`.
-- Para publicar: confirme o escopo Wrangler na conta original; inventarie Workers, D1, KV e o uso do plano Free. Use somente o Worker `academy-homologacao`, o D1 `updance-academy-homologacao` e um namespace KV exclusivo. Reutilize recursos do piloto se existirem e forem comprovadamente isolados. Não crie recursos adicionais se não houver folga.
-- Use o arquivo dedicado de configuração gerado com os IDs da homologação. Aplique os dois SQLs em `sql/homologacao` exclusivamente no novo D1, sem exportar registros da produção. Alimente dados sintéticos; não acesse páginas com credenciais reais. Antes de habilitar tráfego, instale os secrets de runtime via canal seguro. O host, o gate e os assets devem validar por padrão. Sem chave ou no host errado, a aplicação fica fechada. Sem Zero Trust, retire a URL do ar quando terminar o piloto: autenticação e URL separada protegem os dados fictícios, mas não eliminam consumo de Worker por tráfego anônimo.
-- E-mail: modo captura guarda temporariamente mensagens de destinatários `@example.invalid` no KV da homologação. Valida geração de link, modelo, confirmação e recuperação, não a entrega externa. A opção SMTP de teste usa Gmail SMTP/587/STARTTLS, senha de aplicativo e caixa exclusivas, autorização somente para uma caixa de destino definida, sem herdar segredos. Não ativar SMTP de teste até confirmar remetente, caixa autorizada e configuração.
-- Limites: uma bateria curta em remoto após testes locais. Medir linhas lidas/gravadas D1 e leituras/gravações/exclusões/listagens KV separadamente, agregando os usos da conta. Aplicar limiares de AGENTS.md: 50% revisar, 75% pausar atividades não essenciais, 90% suspender piloto. Nada de cargas, polling, promoção ou upgrade automático.
+## Conferir sem publicar
 
-No Worker de testes, configure a variável **de build** `UDX_HOMO_WORKER=academy-homologacao` e conecte somente a branch `homologacao`. Em Workers Builds, `npm run build` é bloqueado se a branch ou essa variável não corresponder. Nunca defina a variável nos Workers originais.
+No ambiente de build, use Node.js 24.24.0, npm, Bash e `python3` 3.11 ou mais recente. Execute a partir da raiz de um checkout limpo, sem credenciais Cloudflare no ambiente:
 
-## GitHub Actions, sem o programa Wrangler
-A validação roda em pushes na branch `homologacao`, sem segredos. A publicação só é executada se a variável de repositório `ACADEMY_HOMO_DEPLOY_ENABLED` estiver em `true` **e** o ambiente protegido `academy-homologacao` liberar a execução. Configure primeiro revisor obrigatório, restrição à branch `homologacao` e os segredos do ambiente `CF_ACADEMY_HOMO_TOKEN` e `ACADEMY_HOMO_ACESSO`. Use um token temporário da Cloudflare, Editor de um único Worker: `academy-homologacao`. Nunca use credenciais de produção. A primeira versão mantém o endereço e as prévias desligados. Não promova esta configuração para `main`.
+```bash
+WORKERS_CI=1 WORKERS_CI_BRANCH=homologacao UDX_HOMO_WORKER=academy-homologacao bash homologacao/workers-build.sh build
+```
+
+O script instala as dependências do lockfile, roda os testes de homologação, gera o pacote e faz a conferência offline com `cf deploy --prebuilt --dry-run`. O `wrangler.toml` é somente configuração declarativa do pacote; não se instala nem se executa o programa Wrangler. A mensagem `Dry run: no traffic changes` não valida o token e não confirma publicação.
+
+## Primeira publicação privada
+
+O pacote já foi validado sem publicar; esse teste não confirma um deploy ativo.
+
+Use o pacote pré-compilado aprovado e o publicador local: `cf deploy --prebuilt --no-provision`. Autentique com o token dedicado ao Worker de homologação pelo prompt oculto do publicador. Não inclua segredos no GitHub, em arquivos de configuração, no chat ou nos logs. `HOMO_ACESSO` é um segredo de execução separado, gerenciado no painel; o pacote contém apenas a referência. Não publique se conta, Worker, D1 ou KV divergirem.
+
+Mantenha `workers.dev`, URLs de prévia e builds automáticos desligados. Não adicione rota pública, R2 ou integração com o App neste piloto. O GitHub Actions foi usado para uma conferência isolada, sem publicação ou artefato anexado; não há fluxo permanente de deploy pelo GitHub habilitado.
+
+## Depois do deploy
+
+Em **Deployments**, confira a nova versão ativa e registre a versão anterior se houver. Em **Settings**, confira D1/KV de homologação e a presença de `HOMO_ACESSO` sem revelar ou trocar seu valor. Em **Domains**, confira que o Worker continua sem endereço público ou prévias. Isso confirma a implantação, não a jornada do usuário.
+
+Somente com acesso restrito aprovado, execute uma bateria curta: bloqueio sem credencial, cadastro e confirmação fictícios, login, trilha Free, envio, progresso, recuperação e logout. Registre separadamente o que passou e o que ficou indisponível. O modo `captura` guarda temporariamente mensagens de teste no KV; não comprova entrega externa. Não habilite SMTP real nesta etapa.
+
+Meça o consumo agregado da conta no plano Free: linhas lidas/escritas no D1 e operações de KV separadamente, conforme `../AGENTS.md`. Evite varreduras, cargas e polling. Produção só avança com aprovação expressa.
