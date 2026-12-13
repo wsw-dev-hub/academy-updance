@@ -46,15 +46,24 @@ jobs:
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.ACADEMY_ASSETS_PROBE_TOKEN }}
+          HOMO_MEMBER_ACCESS: ${{ secrets.HOMO_MEMBER_ACCESS }}
         run: |
           set -euo pipefail
           test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'Credencial dedicada indisponível.'; exit 1; }
           node homologacao/check-inactive-version.mjs
           umask 077
-          log="$(mktemp "$RUNNER_TEMP/academy-version.XXXXXX")"
-          trap 'rm -f "$log"' EXIT
-          if ! ./node_modules/.bin/cf workers versions create --prebuilt --worker academy-homologacao --tag "$GITHUB_SHA" >"$log" 2>&1; then
-            echo 'A Cloudflare não confirmou o envio da versão inativa. Conferir as versões antes de qualquer nova tentativa.'
-            exit 1
+          temp="$(mktemp -d "$RUNNER_TEMP/academy-version.XXXXXX")"
+          trap 'rm -rf -- "$temp"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          log="$temp/upload.log"
+          node "$(pwd)/homologacao/stage-member-secret.mjs" "$temp/secrets.json"
+          unset HOMO_MEMBER_ACCESS
+          if ./node_modules/.bin/cf workers versions create --prebuilt --worker academy-homologacao --tag "$GITHUB_SHA" --secrets-file "$temp/secrets.json" >"$log" 2>&1; then
+            :
+          else
+            result=$?
+            node homologacao/sanitize-version-upload.mjs "$log" "$result"
+            exit "$result"
           fi
           echo 'Envio concluído. Conferir a versão no painel antes de qualquer ativação. Este fluxo não muda tráfego nem abre prévia.'
