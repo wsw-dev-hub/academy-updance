@@ -21,14 +21,14 @@ const vars={AMBIENTE:'homologacao', HOMO_ORIGIN:academyOrigin, HOMO_ACESSO:key, 
 const tracking=`
 import handler from @ENTRY@;
 export default { async fetch(req,env,ctx) {
- const counts={read:0,write:0,calls:0};
+ const counts={read:0,write:0,calls:0,rankingReads:0,rankingCalls:0};
  const tally=r=>{counts.read+=r.meta?.rows_read||0;counts.write+=r.meta?.rows_written||0;return r};
- const prepared=s=>({ raw:s, bind(...p){return prepared(s.bind(...p))},
-   async all(){counts.calls++;return tally(await s.all())},
+ const prepared=(s,ranking)=>({ raw:s, bind(...p){return prepared(s.bind(...p),ranking)},
+   async all(){counts.calls++;const result=tally(await s.all());if(ranking){counts.rankingCalls++;counts.rankingReads+=result.meta.rows_read;}return result},
    async run(){counts.calls++;return tally(await s.run())},
    async first(column){counts.calls++;const q=tally(await s.all());const row=q.results?.[0]||null;return column===undefined?row:row?.[column]??null},
  });
- const DB={prepare:s=>prepared(env.DB.prepare(s)),async batch(stmts){counts.calls++;const results=await env.DB.batch(stmts.map(x=>x.raw));return results.map(tally)}};
+ const DB={prepare:s=>prepared(env.DB.prepare(s),s.includes("WITH participantes_qa")),async batch(stmts){counts.calls++;const results=await env.DB.batch(stmts.map(x=>x.raw));return results.map(tally)}};
  const r=await handler.fetch(req,{...env,DB,ASSETS:{fetch:async(req)=>new URL(req.url).pathname==='/entrar/' ? new Response('página de entrada') : new Response(null,{status:404})}},ctx);
  const h=new Headers(r.headers);
  for(const [key,value] of Object.entries(counts))h.set('X-UDX-Test-'+key,''+value);
@@ -60,7 +60,7 @@ try {
     const r=await who[role].fetch(url,options);
     assert.equal(r.status,status,label);
     const m={};
-    for(const k of ['read','write','calls']) {const v=r.headers.get('X-UDX-Test-'+k);assert(v!==null,label+' metadata');m[k]=Number(v);}
+    for(const k of ['read','write','calls','rankingReads','rankingCalls']) {const v=r.headers.get('X-UDX-Test-'+k);assert(v!==null,label+' metadata');m[k]=Number(v);}
     tracked[label]=m;return r;
   }
   const noAccess=await who.academy.fetch(academyOrigin+'/entrar/',{redirect:'manual'});
@@ -122,6 +122,58 @@ try {
   const fim=await (await call('progresso final','academy',academyOrigin+'/api/trilha/estado?perfil=fundamentos',{cookie})).json();
   assert.equal(fim.xpe,8);
   assert(!fim.desafios.includes('d3'));
+  // Somente dados fictícios, no D1 efêmero. Exercita a mesma rota usada pelo perfil.
+  const syntheticHash='homo-v1:'+'a'.repeat(64), unmarkedHash='b'.repeat(64);
+  const other='qa-outra@example.invalid';
+  await d.exec('CREATE TABLE eventos(id TEXT, titulo TEXT, modalidade TEXT, tipo TEXT, inicio TEXT, fim TEXT, local TEXT, link TEXT, ativo INTEGER);\nCREATE TABLE evento_participacoes(evento_id TEXT, email TEXT, situacao TEXT, papel TEXT, resultado TEXT);');
+  const memberRow=(email,name,hash,status='active')=>d.prepare(
+    "INSERT INTO members(email,name,pass_hash,pass_salt,status,created_at) VALUES(?,?,?,'fixture',?,'2026-01-01')"
+  ).bind(email,name,hash,status);
+  const trail=(email,xp,challenge='d')=>d.prepare(
+    "INSERT INTO trilha_progresso(email,desafio_id,nivel_id,xp,status) VALUES(?,?,'fundamentos',?,'aprovado')"
+  ).bind(email,challenge,xp);
+  const talent=(email,xp)=>d.prepare(
+    "INSERT INTO talent_progresso(email,desafio_id,perfil_id,xp,status) VALUES(?,'qa-d','qa-p',?,'aprovado')"
+  ).bind(email,xp);
+  await d.batch([
+    memberRow(other,'Outra Fictícia',syntheticHash),trail(other,8),
+    d.prepare("INSERT INTO talent_perfis(id,nome) VALUES('qa-p','Perfil de ensaio')"),
+    d.prepare("INSERT INTO talent_habilidades(id,perfil_id,tier,nome) VALUES('qa-h','qa-p',1,'Habilidade de ensaio')"),
+    d.prepare("INSERT INTO talent_desafios(id,habilidade_id,perfil_id,nome) VALUES('qa-d','qa-h','qa-p','Desafio de ensaio')"),
+    talent(other,3),
+  ]);
+  const readRank=async label=>{
+    const r=await call(label,'academy',academyOrigin+'/api/perfil/resumo',{cookie});
+    const summary=await r.json();
+    assert(!summary.falhas.includes('ranking'));
+    assert.equal(tracked[label].rankingCalls,1);
+    assert.equal(tracked[label].write,0);
+    return summary.ranking;
+  };
+  const rank=await readRank('ranking com duas contas teste');
+  assert.deepEqual(rank.fundamentos,{participantes:2,xp:8,pos:1,faltam:0,
+    top:[{pos:1,xp:8,iniciais:'EW',voce:true},{pos:1,xp:8,iniciais:'OF',voce:false}]});
+  assert.equal(rank.geral.participantes,2);
+  assert.equal(rank.geral.pos,2);
+  assert.equal(rank.geral.faltam,3);
+  assert.equal(rank.talentos.participantes,1);
+  assert.equal(rank.talentos.top[0].xp,3);
+  for (const [address,hash,status] of [
+    ['qa-sem-marcador@example.invalid',unmarkedHash,'active'],
+    ['qa-inativo@example.invalid',syntheticHash,'pending'],
+    ['qa-mal@outro@example.invalid',syntheticHash,'active'],
+    ['fora-do-qa@example.invalid',syntheticHash,'active'],
+    ['qa-hash-invalido@example.invalid','homo-v1:'+'z'.repeat(64),'active'],
+  ]) await d.batch([memberRow(address,'Registro Excluído',hash,status),trail(address,900),talent(address,100)]);
+  for (let offset=0;offset<240;offset+=30) await d.batch(
+    Array.from({length:30},(_,i)=>'arquivo-'+(offset+i)+'@example.invalid').flatMap(address=>
+      [memberRow(address,'Registro Arquivado',unmarkedHash),trail(address,900),talent(address,100)]));
+  assert.deepEqual(await readRank('ranking com 245 registros excluídos'),rank);
+  const before=tracked['ranking com duas contas teste'].rankingReads;
+  const after=tracked['ranking com 245 registros excluídos'].rankingReads;
+  assert(before>0);
+  assert(after-before<=30,'O ranking não deve percorrer o progresso arquivado: '+before+' → '+after);
+
 
   await call('pedido de recuperação','academy',academyOrigin+'/api/member/forgot',{body:{email:mail}});
   const reset=(JSON.parse(await mb.get('homo:mail:'+mail))).html.match(/href="([^"]+\/reset-senha\/\?token=[^"]+)"/)[1];

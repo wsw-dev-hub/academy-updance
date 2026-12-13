@@ -2322,7 +2322,32 @@ async function perfilResumo(request, env) {
 /* Ranking por XP aprovado: geral, por trilha (nivel_id) e Árvore de Talentos.
    Posição em "competição" (empates dividem a posição). Só entra quem tem XP > 0. */
 async function perfilRanking(env, email) {
-  const rows = (await env.DB.prepare(
+  const somenteTeste = homologacao(env);
+  // Partir das contas de teste e usar os índices de progresso por email.
+  // O D1 não agrega XP da cópia nem carrega seus nomes para este ranking.
+  // O + nos status impede que SQLite prefira índices globais de status.
+  const participantesQA = `
+    WITH participantes_qa AS MATERIALIZED (
+      SELECT email, name FROM members
+      WHERE email GLOB 'qa-[a-z0-9]*@example.invalid'
+        AND length(email) BETWEEN 20 AND 67
+        AND substr(email, 4, length(email) - 19) NOT GLOB '*[^a-z0-9._-]*'
+        AND +status = 'active'
+        AND length(pass_hash) = 72
+        AND pass_hash GLOB 'homo-v1:*'
+        AND substr(pass_hash, 9) NOT GLOB '*[^0-9a-f]*'
+    )
+    SELECT email, escopo, SUM(xp) AS xp, MAX(name) AS name FROM (
+      SELECT m.email, p.nivel_id AS escopo, p.xp, m.name
+        FROM participantes_qa m CROSS JOIN trilha_progresso p
+        WHERE p.email = m.email AND +p.status = 'aprovado'
+      UNION ALL
+      SELECT m.email, 'talentos' AS escopo, p.xp, m.name
+        FROM participantes_qa m CROSS JOIN talent_progresso p
+        WHERE p.email = m.email AND +p.status = 'aprovado'
+    ) GROUP BY email, escopo
+  `;
+  const rows = (await env.DB.prepare(somenteTeste ? participantesQA :
     'SELECT email, escopo, SUM(xp) AS xp FROM ( ' +
     "  SELECT email, nivel_id AS escopo, xp FROM trilha_progresso WHERE status = 'aprovado' " +
     '  UNION ALL ' +
@@ -2358,7 +2383,9 @@ async function perfilRanking(env, email) {
   /* Iniciais de quem aparece no top — nome cadastrado, ou "?" se não houver. */
   const nomes = {};
   const lista = [...emailsTop];
-  if (lista.length) {
+  if (somenteTeste) {
+    for (const r of rows) nomes[r.email] = r.name || '';
+  } else if (lista.length) {
     const ph = lista.map(() => '?').join(',');
     const rs = (await env.DB.prepare('SELECT email, name FROM members WHERE email IN (' + ph + ')').bind(...lista).all()).results || [];
     for (const r of rs) nomes[r.email] = r.name || '';
