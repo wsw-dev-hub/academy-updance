@@ -1,0 +1,73 @@
+name: Academy homologacao | conferencia manual
+
+on:
+  push:
+    branches:
+      - 'teste/academy-ci-isolada'
+    paths:
+      - '.github/workflows/academy-homologacao-conferencia.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: academy-homologacao-conferencia
+  cancel-in-progress: false
+
+jobs:
+  conferir:
+    name: Validar pacote sem publicar
+    if: github.event_name == 'push' && github.repository == 'wsw-dev-hub/academy-updance' && github.ref == 'refs/heads/teste/academy-ci-isolada'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ACADEMY_COMMIT: '4af2db927681a9f652de41b916f5f7c012ab80d1'
+      WORKERS_CI: '1'
+      WORKERS_CI_BRANCH: homologacao
+      UDX_HOMO_WORKER: academy-homologacao
+    steps:
+      - name: Obter o commit de homologação
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ env.ACADEMY_COMMIT }}
+          persist-credentials: false
+      - name: Configurar Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Validar e simular sem credenciais
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$ACADEMY_COMMIT"
+          test -z "${CLOUDFLARE_API_TOKEN:-}${CF_API_TOKEN:-}"
+          test ! -e .cloudflare/output/v1
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          if ! bash homologacao/workers-build.sh build >"$log" 2>&1; then
+            echo "::error::Build ou testes falharam. Reproduza localmente no commit indicado; nenhum deploy foi iniciado."
+            exit 1
+          fi
+          grep -Fq 'Dry run: no traffic changes' "$log"
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync, readdirSync } from 'node:fs';
+          const base = '.cloudflare/output/v1/';
+          const read = name => JSON.parse(readFileSync(base + name, 'utf8'));
+          assert.equal(read('config.json').settings.accountId, '1ebad46853ef9cc9e8e29890ae1f5862');
+          assert.deepEqual(readdirSync(base + 'workers'), ['default']);
+          const w = read('workers/default/worker.config.json');
+          assert.equal(w.name, 'academy-homologacao');
+          assert.equal(w.workersDev, false);
+          assert.equal(w.previewUrls, false);
+          assert.deepEqual(w.routes ?? [], []);
+          assert.deepEqual(w.triggers ?? [], []);
+          assert.equal(w.assets.runWorkerFirst, true);
+          assert.deepEqual(Object.keys(w.env).sort(), ['AMBIENTE','ASSETS','DB','GMAIL_USER','HOMO_ACESSO','HOMO_MAIL_MODE','HOMO_ORIGIN','KV','PBKDF2_ITERACOES'].sort());
+          assert.deepEqual(w.env.DB, {type:'d1',id:'f6d74657-8585-42eb-96b0-97956fcf977a'});
+          assert.deepEqual(w.env.KV, {type:'kv',id:'c4545395adac4db6856083a0f9895c93'});
+          assert.equal(w.env.AMBIENTE.value, 'homologacao');
+          assert.equal(w.env.HOMO_MAIL_MODE.value, 'captura');
+          assert.deepEqual(w.env.HOMO_ACESSO, {type:'secret'});
+          JS
+          echo "Conferência concluída: $ACADEMY_COMMIT. Nenhum pacote foi publicado ou anexado."
