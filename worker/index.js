@@ -437,6 +437,31 @@ function homoIdentity(email) {
 function homoHash(hash) {
   return typeof hash === 'string' && /^homo-v1:[0-9a-f]{64}$/.test(hash);
 }
+// Runtime secret for one already-existing member. Never placed in Git or D1.
+function homoMemberAccessConfigured(env) {
+  return homologacao(env) && env.HOMO_MEMBER_ACCESS !== undefined;
+}
+function homoMemberAccess(env) {
+  if (!homoMemberAccessConfigured(env) || typeof env.HOMO_MEMBER_ACCESS !== 'string' ||
+      env.HOMO_MEMBER_ACCESS.length > 1024) return null;
+  try {
+    const x = JSON.parse(env.HOMO_MEMBER_ACCESS);
+    if (!x || Array.isArray(x) || Object.keys(x).sort().join(',') !== 'email,pass_hash,pass_salt,version' ||
+        typeof x.email !== 'string' || x.email.length > 254 ||
+        x.email !== x.email.trim().toLowerCase() || !emailValido(x.email) || homoIdentity(x.email) ||
+        !homoHash(x.pass_hash) || !/^[a-f0-9]{32}$/.test(x.pass_salt ?? '') ||
+        !/^[a-f0-9]{32}$/.test(x.version ?? '') ||
+        typeof x.pass_salt !== 'string' || typeof x.version !== 'string') return null;
+    return x;
+  } catch { return null; }
+}
+
+async function homoAccessVersion(access) {
+  const parts = [access.email, access.version, access.pass_salt, access.pass_hash];
+  const bytes = new TextEncoder().encode(JSON.stringify(parts));
+  return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+}
+
 function issueAuthToken(env, purpose, bytes) {
   const token = randomToken(bytes);
   return homologacao(env) ? 'homo-v1-' + purpose + '-' + token : token;
@@ -472,6 +497,15 @@ async function lerSessao(env, prefixo, sid) {
   if (!sid) return null;
   const raw = await env.KV.get(prefixo + ':' + sid);
   const session = raw ? JSON.parse(raw) : null;
+  if (homologacao(env) && prefixo === 'msess') {
+    const access = homoMemberAccess(env);
+    if (homoMemberAccessConfigured(env) || session?.homoExistingVersion) {
+      if (!access || session?.role !== 'member' || session.email !== access.email ||
+          session.homoExistingVersion !== await homoAccessVersion(access)) return null;
+      const { homoExistingVersion, ...publicSession } = session;
+      return publicSession;
+    }
+  }
   if (homologacao(env) && !homoIdentity(session?.email)) return null;
   return session;
 }
@@ -1196,6 +1230,22 @@ async function memberLogin(request, env) {
   catch { return json({ ok: false, erro: 'Requisição inválida.' }, 400); }
 
   const invalido = json({ ok: false, erro: 'E-mail ou senha incorretos.' }, 401);
+  if (homoMemberAccessConfigured(env)) {
+    const access = homoMemberAccess(env);
+    if (!access || email !== access.email || typeof password !== 'string' || password.length > 256)
+      return invalido;
+    if (!await conferirSenha(password, access.pass_salt, access.pass_hash, env)) return invalido;
+
+    // Only the selected member's state and entitlements; never select imported credentials.
+    const existing = await env.DB.prepare('SELECT email, status, type FROM members WHERE email = ?').bind(email).first();
+    if (!existing || existing.email !== access.email || existing.status !== 'active') return invalido;
+    const types = await tiposDoMembro(env, existing.email);
+    const sid = await criarSessao(env, 'msess', {
+      email: existing.email, role: 'member', types, type: types[0] || 'Free',
+      homoExistingVersion: await homoAccessVersion(access),
+    });
+    return json({ ok: true }, 200, { 'Set-Cookie': cookie('m_session', sid, SESSION_TTL) });
+  }
   if (homologacao(env) && !homoIdentity(email)) return invalido;
   const m = await env.DB.prepare('SELECT email, pass_hash, pass_salt, status, type FROM members WHERE email = ?').bind(email).first();
   if (!m || (homologacao(env) && !homoHash(m.pass_hash))) return invalido;

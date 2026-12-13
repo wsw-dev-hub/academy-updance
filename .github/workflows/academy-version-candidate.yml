@@ -1,0 +1,60 @@
+name: Academy | enviar versão inativa
+on:
+  push:
+    branches: [homologacao]
+    paths: [.github/workflows/academy-version-candidate.yml]
+permissions:
+  contents: read
+concurrency:
+  group: academy-homologacao-version-candidate
+  cancel-in-progress: false
+jobs:
+  candidate:
+    if: github.repository == 'wsw-dev-hub/academy-updance' && github.ref == 'refs/heads/homologacao' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: academy-homologacao
+    env:
+      WORKERS_CI_BRANCH: homologacao
+      UDX_HOMO_WORKER: academy-homologacao
+    steps:
+      - name: Obter commit exato
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Preparar Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Validar e compilar sem credenciais
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node -e 'if (Object.keys(require("./package-lock.json").packages).some(k => /(?:^|\/)wrangler$/.test(k))) process.exit(1)'
+          npm ci --ignore-scripts --no-audit --no-fund
+          node homologacao/check-existing-member-local.mjs
+          npm run build
+          mkdir -p .academy-build
+          ./node_modules/.bin/esbuild homologacao/entry.mjs --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser '--external:cloudflare:*' '--external:node:*' --outfile=.academy-build/worker.mjs
+          node homologacao/prepare-cf.mjs
+          node homologacao/check-inactive-version.mjs
+          node homologacao/check-deploy-gate-local.mjs
+          ./node_modules/.bin/cf workers versions create --prebuilt --worker academy-homologacao --dry-run >"$RUNNER_TEMP/academy-dry.log" 2>&1
+      - name: Enviar versão sem ativá-la
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ACADEMY_ASSETS_PROBE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo 'Credencial dedicada indisponível.'; exit 1; }
+          node homologacao/check-inactive-version.mjs
+          umask 077
+          log="$(mktemp "$RUNNER_TEMP/academy-version.XXXXXX")"
+          trap 'rm -f "$log"' EXIT
+          if ! ./node_modules/.bin/cf workers versions create --prebuilt --worker academy-homologacao --tag "$GITHUB_SHA" >"$log" 2>&1; then
+            echo 'A Cloudflare não confirmou o envio da versão inativa. Conferir as versões antes de qualquer nova tentativa.'
+            exit 1
+          fi
+          echo 'Envio concluído. Conferir a versão no painel antes de qualquer ativação. Este fluxo não muda tráfego nem abre prévia.'
